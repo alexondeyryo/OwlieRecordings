@@ -1,0 +1,1106 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OwlieRecordings 🦉 | Official Label by Alexon_DEYRYX</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jsmediatags/3.9.5/jsmediatags.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/lamejs/1.2.1/lame.min.js"></script>
+    <style>
+        :root {
+            --bg-dark: #090a0f;
+            --bg-card: #131620;
+            --bg-hover: #1b1f2e;
+            --accent: #8b5cf6;
+            --accent-glow: rgba(139, 92, 246, 0.35);
+            --text-main: #f3f4f6;
+            --text-muted: #9ca3af;
+            --border: #232838;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+        }
+
+        body {
+            background-color: var(--bg-dark);
+            color: var(--text-main);
+            padding-bottom: 105px;
+            line-height: 1.5;
+        }
+
+        /* Header & Label Info */
+        header {
+            background: linear-gradient(180deg, rgba(139, 92, 246, 0.14) 0%, rgba(9, 10, 15, 0) 100%);
+            border-bottom: 1px solid var(--border);
+            padding: 36px 20px;
+            text-align: center;
+        }
+
+        .logo-wrap {
+            display: inline-flex;
+            align-items: center;
+            gap: 14px;
+            margin-bottom: 12px;
+        }
+
+        .mascot {
+            font-size: 2.8rem;
+            filter: drop-shadow(0 0 12px var(--accent-glow));
+        }
+
+        h1 {
+            font-size: 2.3rem;
+            letter-spacing: 0.5px;
+            background: linear-gradient(90deg, #ffffff, #c4b5fd);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .about-box {
+            max-width: 680px;
+            margin: 0 auto 18px;
+            background: rgba(19, 22, 32, 0.7);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 14px 20px;
+            color: var(--text-muted);
+            font-size: 0.95rem;
+        }
+
+        .about-box strong {
+            color: #e5e7eb;
+        }
+
+        .badges {
+            display: flex;
+            justify-content: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        .badge {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            padding: 5px 14px;
+            border-radius: 20px;
+            font-size: 0.82rem;
+            color: #c4b5fd;
+        }
+
+        /* Main Container */
+        .container {
+            max-width: 1120px;
+            margin: 0 auto;
+            padding: 25px 20px;
+        }
+
+        /* Search + View Switcher Bar */
+        .toolbar {
+            display: flex;
+            gap: 12px;
+            margin-bottom: 20px;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+
+        .search-box {
+            flex: 1;
+            min-width: 240px;
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            color: var(--text-main);
+            padding: 12px 18px;
+            border-radius: 10px;
+            font-size: 1rem;
+            outline: none;
+            transition: border-color 0.2s;
+        }
+
+        .search-box:focus {
+            border-color: var(--accent);
+        }
+
+        .view-switcher {
+            display: flex;
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            overflow: hidden;
+        }
+
+        .view-btn {
+            background: transparent;
+            border: none;
+            color: var(--text-muted);
+            padding: 11px 16px;
+            font-size: 0.9rem;
+            font-weight: 600;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            transition: all 0.2s;
+        }
+
+        .view-btn:hover {
+            color: #fff;
+        }
+
+        .view-btn.active {
+            background: var(--accent);
+            color: #fff;
+        }
+
+        /* Genre Tabs */
+        .genres-bar {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+            margin-bottom: 25px;
+        }
+
+        .genre-btn {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            color: var(--text-muted);
+            padding: 8px 15px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 0.88rem;
+            font-weight: 500;
+            transition: all 0.2s;
+        }
+
+        .genre-btn:hover, .genre-btn.active {
+            background: var(--accent);
+            color: #fff;
+            border-color: var(--accent);
+            box-shadow: 0 0 12px var(--accent-glow);
+        }
+
+        /* ================= GRID VIEW (КВАДРАТЫ) ================= */
+        .track-container.grid-view {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+            gap: 20px;
+        }
+
+        .grid-view .track-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            overflow: hidden;
+            transition: transform 0.2s, border-color 0.2s;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .grid-view .track-card:hover {
+            transform: translateY(-4px);
+            border-color: var(--accent);
+        }
+
+        .grid-view .cover-wrap {
+            position: relative;
+            width: 100%;
+            aspect-ratio: 1 / 1;
+            background: #1a1e2b;
+            overflow: hidden;
+            cursor: pointer;
+        }
+
+        .grid-view .cover-wrap img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        .grid-view .play-overlay {
+            position: absolute;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.48);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            opacity: 0;
+            transition: opacity 0.2s;
+        }
+
+        .grid-view .track-card:hover .play-overlay,
+        .grid-view .track-card.playing .play-overlay {
+            opacity: 1;
+        }
+
+        .grid-view .play-circle {
+            width: 54px;
+            height: 54px;
+            background: var(--accent);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.3rem;
+            color: white;
+            box-shadow: 0 0 20px var(--accent-glow);
+        }
+
+        .grid-view .track-info {
+            padding: 15px;
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .grid-view .meta-top {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 8px;
+        }
+
+        .grid-view .track-genre-tag {
+            font-size: 0.75rem;
+            background: rgba(139, 92, 246, 0.15);
+            color: #c4b5fd;
+            padding: 2px 8px;
+            border-radius: 5px;
+            font-weight: 600;
+        }
+
+        .grid-view .track-duration {
+            font-size: 0.8rem;
+            color: var(--text-muted);
+            font-variant-numeric: tabular-nums;
+        }
+
+        .grid-view .track-title {
+            font-size: 1.1rem;
+            font-weight: 700;
+            color: #fff;
+            margin-bottom: 3px;
+        }
+
+        .grid-view .track-artist {
+            font-size: 0.88rem;
+            color: var(--text-muted);
+            margin-bottom: 14px;
+        }
+
+        .grid-view .dl-mp3-btn {
+            margin-top: auto;
+            width: 100%;
+            background: rgba(139, 92, 246, 0.15);
+            color: #ddd6fe;
+            border: 1px solid rgba(139, 92, 246, 0.35);
+            padding: 9px;
+            border-radius: 8px;
+            font-size: 0.85rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+
+        .grid-view .dl-mp3-btn:hover:not(:disabled) {
+            background: var(--accent);
+            color: #fff;
+        }
+
+        /* ================= LIST VIEW (СПИСОК) ================= */
+        .track-container.list-view {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .list-view .track-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 10px 16px;
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            transition: background 0.2s, border-color 0.2s;
+        }
+
+        .list-view .track-card:hover,
+        .list-view .track-card.playing {
+            background: var(--bg-hover);
+            border-color: var(--accent);
+        }
+
+        .list-view .cover-wrap {
+            position: relative;
+            width: 56px;
+            height: 56px;
+            border-radius: 8px;
+            overflow: hidden;
+            flex-shrink: 0;
+            background: #1a1e2b;
+            cursor: pointer;
+        }
+
+        .list-view .cover-wrap img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        .list-view .play-overlay {
+            position: absolute;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.55);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            opacity: 0;
+            transition: opacity 0.2s;
+        }
+
+        .list-view .track-card:hover .play-overlay,
+        .list-view .track-card.playing .play-overlay {
+            opacity: 1;
+        }
+
+        .list-view .play-circle {
+            font-size: 1.2rem;
+            color: #fff;
+        }
+
+        .list-view .track-info {
+            flex: 1;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+            min-width: 0;
+        }
+
+        .list-view .title-block {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .list-view .track-title {
+            font-size: 1rem;
+            font-weight: 700;
+            color: #fff;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .list-view .track-artist {
+            font-size: 0.85rem;
+            color: var(--text-muted);
+        }
+
+        .list-view .meta-top {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            flex-shrink: 0;
+        }
+
+        .list-view .track-genre-tag {
+            font-size: 0.78rem;
+            background: rgba(139, 92, 246, 0.15);
+            color: #c4b5fd;
+            padding: 3px 10px;
+            border-radius: 6px;
+            font-weight: 600;
+        }
+
+        .list-view .track-duration {
+            font-size: 0.88rem;
+            color: var(--text-muted);
+            width: 46px;
+            text-align: right;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .list-view .dl-mp3-btn {
+            background: rgba(139, 92, 246, 0.15);
+            color: #ddd6fe;
+            border: 1px solid rgba(139, 92, 246, 0.35);
+            padding: 8px 14px;
+            border-radius: 8px;
+            font-size: 0.82rem;
+            font-weight: 600;
+            cursor: pointer;
+            white-space: nowrap;
+            transition: background 0.2s;
+            flex-shrink: 0;
+        }
+
+        .list-view .dl-mp3-btn:hover:not(:disabled) {
+            background: var(--accent);
+            color: #fff;
+        }
+
+        .dl-mp3-btn:disabled {
+            opacity: 0.6;
+            cursor: wait;
+        }
+
+        /* Sticky Audio Player */
+        .player-bar {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            background: rgba(19, 22, 32, 0.96);
+            backdrop-filter: blur(12px);
+            border-top: 1px solid var(--border);
+            padding: 12px 24px;
+            display: flex;
+            align-items: center;
+            gap: 20px;
+            z-index: 100;
+        }
+
+        .player-track {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            width: 260px;
+        }
+
+        .player-cover {
+            width: 48px;
+            height: 48px;
+            border-radius: 8px;
+            object-fit: cover;
+            background: #232838;
+        }
+
+        .player-meta {
+            overflow: hidden;
+        }
+
+        .player-title {
+            font-size: 0.95rem;
+            font-weight: 600;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .player-artist {
+            font-size: 0.8rem;
+            color: var(--text-muted);
+        }
+
+        .player-controls {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .player-buttons {
+            display: flex;
+            align-items: center;
+            gap: 18px;
+        }
+
+        .ctrl-btn {
+            background: none;
+            border: none;
+            color: var(--text-main);
+            font-size: 1.2rem;
+            cursor: pointer;
+            transition: color 0.2s;
+        }
+
+        .ctrl-btn:hover {
+            color: var(--accent);
+        }
+
+        .progress-wrap {
+            width: 100%;
+            max-width: 520px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-size: 0.75rem;
+            color: var(--text-muted);
+            font-variant-numeric: tabular-nums;
+        }
+
+        .progress-bar {
+            flex: 1;
+            height: 5px;
+            background: #232838;
+            border-radius: 3px;
+            cursor: pointer;
+        }
+
+        .progress-fill {
+            height: 100%;
+            background: var(--accent);
+            border-radius: 3px;
+            width: 0%;
+        }
+
+        .volume-wrap {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            width: 135px;
+        }
+
+        input[type="range"] {
+            accent-color: var(--accent);
+            width: 100%;
+            cursor: pointer;
+        }
+
+        .status-msg {
+            text-align: center;
+            padding: 40px;
+            color: var(--text-muted);
+            grid-column: 1 / -1;
+        }
+
+        @media (max-width: 768px) {
+            .player-track { width: auto; max-width: 145px; }
+            .volume-wrap { display: none; }
+            .list-view .track-genre-tag { display: none; }
+        }
+    </style>
+</head>
+<body>
+
+<header>
+    <div class="logo-wrap">
+        <span class="mascot">🦉</span>
+        <h1>OwlieRecordings</h1>
+    </div>
+    <div class="about-box">
+        <strong>OwlieRecordings</strong> — независимый цифровой лейбл и архив авторской музыки без авторских прав. 
+        Все релизы на этой площадке созданы и выпущены одним единственным артистом — <strong>Alexon_DEYRYX</strong>. 
+        Слушайте онлайн, выбирайте нужный жанр и скачивайте любой трек в формате MP3.
+    </div>
+    <div class="badges">
+        <span class="badge">🎙️ Sole Artist: Alexon_DEYRYX</span>
+        <span class="badge">🎵 Direct MP3 Download</span>
+        <span class="badge">✅ Free to Use (Credit: Alexon_DEYRYX)</span>
+    </div>
+</header>
+
+<div class="container">
+    <div class="toolbar">
+        <input type="text" id="searchInput" class="search-box" placeholder="Поиск по названию трека или жанру...">
+        <div class="view-switcher">
+            <button class="view-btn active" id="btnGrid" onclick="setView('grid')">▦ Квадраты</button>
+            <button class="view-btn" id="btnList" onclick="setView('list')">☰ Список</button>
+        </div>
+    </div>
+
+    <div class="genres-bar" id="genresBar">
+        <button class="genre-btn active" data-cat="All">All</button>
+        <button class="genre-btn" data-cat="Lo-Fi">Lo-Fi</button>
+        <button class="genre-btn" data-cat="House">House</button>
+        <button class="genre-btn" data-cat="Funk">Funk</button>
+        <button class="genre-btn" data-cat="Techno">Techno</button>
+        <button class="genre-btn" data-cat="Hardtekk/Hardstyle">Hardtekk/Hardstyle</button>
+        <button class="genre-btn" data-cat="Phonk">Phonk</button>
+        <button class="genre-btn" data-cat="Brazilian Phonk">Brazilian Phonk</button>
+        <button class="genre-btn" data-cat="Other">Other</button>
+    </div>
+
+    <div class="track-container grid-view" id="trackContainer">
+        <div class="status-msg">Загрузка релизов OwlieRecordings... 🦉</div>
+    </div>
+</div>
+
+<div class="player-bar">
+    <div class="player-track">
+        <img id="pCover" class="player-cover" src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' fill='%231a1e2b'/><text x='50' y='62' font-size='45' text-anchor='middle'>🦉</text></svg>" alt="Cover">
+        <div class="player-meta">
+            <div id="pTitle" class="player-title">Выберите трек</div>
+            <div id="pArtist" class="player-artist">Alexon_DEYRYX</div>
+        </div>
+    </div>
+
+    <div class="player-controls">
+        <div class="player-buttons">
+            <button id="prevBtn" class="ctrl-btn">⏮</button>
+            <button id="playPauseBtn" class="ctrl-btn" style="font-size: 1.6rem;">▶️</button>
+            <button id="nextBtn" class="ctrl-btn">⏭</button>
+        </div>
+        <div class="progress-wrap">
+            <span id="curTime">0:00</span>
+            <div id="progressBar" class="progress-bar">
+                <div id="progressFill" class="progress-fill"></div>
+            </div>
+            <span id="durTime">0:00</span>
+        </div>
+    </div>
+
+    <div class="volume-wrap">
+        <span>🔊</span>
+        <input type="range" id="volSlider" min="0" max="1" step="0.01" value="0.85">
+    </div>
+</div>
+
+<audio id="audioEngine" preload="metadata"></audio>
+
+<script>
+    const GITHUB_USER = 'alexondeyryo';
+    const GITHUB_REPO = 'OwlieRecordings';
+    const DEFAULT_COVER = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 300'><rect width='300' height='300' fill='%231a1e2b'/><text x='150' y='170' font-size='110' text-anchor='middle'>🦉</text></svg>";
+
+    let allTracks = [];
+    let filteredTracks = [];
+    let currentIndex = -1;
+    let activeCategory = 'All';
+    let currentView = localStorage.getItem('owlie_view') || 'grid';
+
+    const audio = document.getElementById('audioEngine');
+    const trackContainer = document.getElementById('trackContainer');
+    const searchInput = document.getElementById('searchInput');
+
+    // Переключение вида Квадраты / Список
+    function setView(view) {
+        currentView = view;
+        localStorage.setItem('owlie_view', view);
+        trackContainer.className = `track-container ${view}-view`;
+        document.getElementById('btnGrid').classList.toggle('active', view === 'grid');
+        document.getElementById('btnList').classList.toggle('active', view === 'list');
+    }
+
+    // Первая буква заглавная
+    function capitalizeWords(str) {
+        return str.trim().replace(/\s+/g, ' ').split(' ').map(w => {
+            if (!w) return '';
+            return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
+        }).join(' ');
+    }
+
+    // Нормализация жанра
+    function classifyGenre(rawGenre) {
+        if (!rawGenre || !rawGenre.trim()) {
+            return { category: 'Other', displayGenre: 'Без жанра' };
+        }
+
+        const clean = rawGenre.trim().toLowerCase();
+        const compact = clean.replace(/[\s\-_]/g, '');
+
+        if (compact === 'lofi') return { category: 'Lo-Fi', displayGenre: 'Lo-Fi' };
+        if (compact === 'house') return { category: 'House', displayGenre: 'House' };
+        if (compact === 'funk') return { category: 'Funk', displayGenre: 'Funk' };
+        if (compact === 'techno') return { category: 'Techno', displayGenre: 'Techno' };
+        if (compact === 'hardtekk' || compact === 'hardtek' || compact === 'hardstyle' || compact === 'hardtekkhardstyle' || compact === 'hardstylehardtekk') {
+            return { category: 'Hardtekk/Hardstyle', displayGenre: 'Hardtekk/Hardstyle' };
+        }
+        if (compact === 'phonk') return { category: 'Phonk', displayGenre: 'Phonk' };
+        if (compact === 'brazilianphonk') return { category: 'Brazilian Phonk', displayGenre: 'Brazilian Phonk' };
+
+        return {
+            category: 'Other',
+            displayGenre: capitalizeWords(rawGenre)
+        };
+    }
+
+    // Парсинг "Artist - Song [genre]"
+    function parseTrackString(rawTitle) {
+        let str = rawTitle.trim();
+        let rawGenre = '';
+
+        const genreMatch = str.match(/\[([^\]]+)\]/);
+        if (genreMatch) {
+            rawGenre = genreMatch[1];
+            str = str.replace(genreMatch[0], '').trim();
+        }
+
+        let artist = 'Alexon_DEYRYX';
+        let song = str;
+
+        const dashIdx = str.indexOf(' - ');
+        if (dashIdx !== -1) {
+            artist = str.slice(0, dashIdx).trim() || 'Alexon_DEYRYX';
+            song = str.slice(dashIdx + 3).trim();
+        }
+
+        const { category, displayGenre } = classifyGenre(rawGenre);
+        return { artist, song, category, displayGenre };
+    }
+
+    // Форматирование секунд в MM:SS
+    function formatTime(sec) {
+        if (!sec || isNaN(sec) || !isFinite(sec) || sec <= 0) return '--:--';
+        const m = Math.floor(sec / 60);
+        const s = Math.floor(sec % 60).toString().padStart(2, '0');
+        return `${m}:${s}`;
+    }
+
+    // Надёжное получение длительности и ID3-обложки для трека
+    async function probeTrackMetadata(track) {
+        // 1. Быстрая попытка через скрытый Audio-элемент (работает без полной скачки файла)
+        const probeAudio = new Audio();
+        probeAudio.preload = 'metadata';
+        probeAudio.src = track.audioUrl;
+
+        const metaDuration = await new Promise(resolve => {
+            const timer = setTimeout(() => resolve(0), 6000);
+            probeAudio.addEventListener('loadedmetadata', () => {
+                if (isFinite(probeAudio.duration) && probeAudio.duration > 0) {
+                    clearTimeout(timer);
+                    resolve(probeAudio.duration);
+                } else {
+                    // Обход бага Chrome с Infinity для VBR MP3
+                    probeAudio.currentTime = 1e101;
+                    probeAudio.addEventListener('timeupdate', function onSeek() {
+                        probeAudio.removeEventListener('timeupdate', onSeek);
+                        clearTimeout(timer);
+                        resolve(isFinite(probeAudio.duration) ? probeAudio.duration : 0);
+                    });
+                }
+            });
+            probeAudio.addEventListener('error', () => {
+                clearTimeout(timer);
+                resolve(0);
+            });
+        });
+
+        if (metaDuration > 0) {
+            track.duration = metaDuration;
+            updateTrackDurationUI(track);
+        }
+
+        // 2. Загружаем Blob для извлечения ID3-обложки и резервного расчёта длительности (если шаг 1 дал 0)
+        try {
+            const resp = await fetch(track.audioUrl);
+            if (!resp.ok) return;
+            const blob = await resp.blob();
+            track.cachedBlob = blob;
+
+            // Если длительность всё ещё 0 — декодируем через Web Audio API
+            if (!track.duration || track.duration <= 0) {
+                const arrayBuf = await blob.arrayBuffer();
+                const ctx = new (window.AudioContext || window.webkitAudioContext)();
+                const decoded = await ctx.decodeAudioData(arrayBuf);
+                track.duration = decoded.duration;
+                updateTrackDurationUI(track);
+                ctx.close();
+            }
+
+            // Извлекаем обложку из ID3-тегов локального Blob
+            if (window.jsmediatags) {
+                window.jsmediatags.read(blob, {
+                    onSuccess: function(tag) {
+                        const picture = tag.tags.picture;
+                        if (picture) {
+                            let base64String = "";
+                            for (let i = 0; i < picture.data.length; i++) {
+                                base64String += String.fromCharCode(picture.data[i]);
+                            }
+                            const base64 = "data:" + picture.format + ";base64," + window.btoa(base64String);
+                            track.cover = base64;
+                            const imgEl = document.getElementById(`cover-${track.id}`);
+                            if (imgEl) imgEl.src = base64;
+                            if (currentIndex !== -1 && filteredTracks[currentIndex]?.id === track.id) {
+                                document.getElementById('pCover').src = base64;
+                            }
+                        }
+                    }
+                });
+            }
+        } catch (e) {
+            console.warn('Не удалось прочитать метаданные файла:', track.song);
+        }
+    }
+
+    function updateTrackDurationUI(track) {
+        const formatted = formatTime(track.duration);
+        const durEl = document.getElementById(`dur-${track.id}`);
+        if (durEl) durEl.textContent = formatted;
+        if (currentIndex !== -1 && filteredTracks[currentIndex]?.id === track.id) {
+            document.getElementById('durTime').textContent = formatted;
+        }
+    }
+
+    // Загрузка релизов с сортировкой от новых к старым
+    async function fetchReleases() {
+        try {
+            const res = await fetch(`https://api.github.com/repos/${GITHUB_USER}/${GITHUB_REPO}/releases`);
+            if (!res.ok) throw new Error('Релизы не найдены');
+            const releases = await res.json();
+
+            releases.sort((a, b) => new Date(b.published_at || b.created_at) - new Date(a.published_at || a.created_at));
+
+            const parsedList = [];
+            releases.forEach(rel => {
+                const audioAsset = rel.assets.find(a => /\.(mp3|wav|m4a|ogg|flac)$/i.test(a.name));
+                if (!audioAsset) return;
+
+                const sourceName = (rel.name && rel.name.trim()) ? rel.name : audioAsset.name.replace(/\.[^/.]+$/, '');
+                const parsed = parseTrackString(sourceName);
+
+                parsedList.push({
+                    id: rel.id,
+                    artist: parsed.artist,
+                    song: parsed.song,
+                    category: parsed.category,
+                    displayGenre: parsed.displayGenre,
+                    audioUrl: audioAsset.browser_download_url,
+                    fileName: audioAsset.name,
+                    duration: 0,
+                    cachedBlob: null,
+                    cover: DEFAULT_COVER
+                });
+            });
+
+            allTracks = parsedList;
+        } catch (err) {
+            console.warn('Ошибка загрузки релизов:', err.message);
+            allTracks = [];
+        }
+
+        applyFilters();
+
+        // Фоновая загрузка длительности и обложек для каждого трека
+        allTracks.forEach(track => probeTrackMetadata(track));
+    }
+
+    // Фильтрация
+    function applyFilters() {
+        const query = searchInput.value.toLowerCase().trim();
+
+        filteredTracks = allTracks.filter(track => {
+            const matchesCat = activeCategory === 'All' || track.category === activeCategory;
+            const matchesSearch = track.song.toLowerCase().includes(query) ||
+                                  track.artist.toLowerCase().includes(query) ||
+                                  track.displayGenre.toLowerCase().includes(query);
+            return matchesCat && matchesSearch;
+        });
+
+        renderTracks();
+    }
+
+    // Отрисовка карточек (универсальная верстка для Квадратов и Списка)
+    function renderTracks() {
+        if (filteredTracks.length === 0) {
+            trackContainer.innerHTML = `<div class="status-msg">В этом разделе пока нет релизов 🦉</div>`;
+            return;
+        }
+
+        trackContainer.innerHTML = filteredTracks.map((track, idx) => `
+            <div class="track-card ${currentIndex !== -1 && filteredTracks[currentIndex]?.id === track.id ? 'playing' : ''}" id="card-${track.id}">
+                <div class="cover-wrap" onclick="playTrack(${idx})">
+                    <img id="cover-${track.id}" src="${track.cover}" alt="${track.song}" loading="lazy">
+                    <div class="play-overlay">
+                        <div class="play-circle">▶️</div>
+                    </div>
+                </div>
+                <div class="track-info">
+                    <div class="meta-top">
+                        <span class="track-genre-tag">${track.displayGenre}</span>
+                        <span class="track-duration" id="dur-${track.id}">${formatTime(track.duration)}</span>
+                    </div>
+                    <div class="title-block">
+                        <div class="track-title">${track.song}</div>
+                        <div class="track-artist">${track.artist}</div>
+                    </div>
+                    <button class="dl-mp3-btn" id="dl-btn-${track.id}" onclick="downloadAsMp3(${idx})">
+                        ⬇️ Скачать MP3
+                    </button>
+                </div>
+            </div>
+        `).join('');
+    }
+
+    // Скачивание всегда в MP3
+    async function downloadAsMp3(index) {
+        const track = filteredTracks[index];
+        if (!track) return;
+
+        const btn = document.getElementById(`dl-btn-${track.id}`);
+        const cleanFileName = `${track.artist} - ${track.song}.mp3`;
+
+        if (track.fileName.toLowerCase().endsWith('.mp3')) {
+            try {
+                btn.disabled = true;
+                btn.textContent = '⏳ Загрузка...';
+                const blob = track.cachedBlob || await (await fetch(track.audioUrl)).blob();
+                triggerDownload(blob, cleanFileName);
+            } catch (e) {
+                window.open(track.audioUrl, '_blank');
+            } finally {
+                btn.disabled = false;
+                btn.textContent = '⬇️ Скачать MP3';
+            }
+            return;
+        }
+
+        try {
+            btn.disabled = true;
+            btn.textContent = '⚙️ В MP3...';
+
+            const blob = track.cachedBlob || await (await fetch(track.audioUrl)).blob();
+            const arrayBuffer = await blob.arrayBuffer();
+            const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+
+            const channels = audioBuffer.numberOfChannels;
+            const sampleRate = audioBuffer.sampleRate;
+            const mp3encoder = new lamejs.Mp3Encoder(channels, sampleRate, 320);
+            const mp3Data = [];
+
+            const left = floatTo16BitPCM(audioBuffer.getChannelData(0));
+            const right = channels > 1 ? floatTo16BitPCM(audioBuffer.getChannelData(1)) : left;
+
+            const sampleBlockSize = 1152;
+            for (let i = 0; i < left.length; i += sampleBlockSize) {
+                const leftChunk = left.subarray(i, i + sampleBlockSize);
+                const rightChunk = right.subarray(i, i + sampleBlockSize);
+                const mp3buf = channels === 1
+                    ? mp3encoder.encodeBuffer(leftChunk)
+                    : mp3encoder.encodeBuffer(leftChunk, rightChunk);
+                if (mp3buf.length > 0) mp3Data.push(mp3buf);
+            }
+
+            const mp3End = mp3encoder.flush();
+            if (mp3End.length > 0) mp3Data.push(mp3End);
+
+            const mp3Blob = new Blob(mp3Data, { type: 'audio/mp3' });
+            triggerDownload(mp3Blob, cleanFileName);
+            audioCtx.close();
+        } catch (err) {
+            window.open(track.audioUrl, '_blank');
+        } finally {
+            btn.disabled = false;
+            btn.textContent = '⬇️ Скачать MP3';
+        }
+    }
+
+    function floatTo16BitPCM(input) {
+        const output = new Int16Array(input.length);
+        for (let i = 0; i < input.length; i++) {
+            const s = Math.max(-1, Math.min(1, input[i]));
+            output[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
+        }
+        return output;
+    }
+
+    function triggerDownload(blob, filename) {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+    }
+
+    // Управление плеером
+    function playTrack(index) {
+        if (index < 0 || index >= filteredTracks.length) return;
+        const track = filteredTracks[index];
+
+        currentIndex = index;
+        // Если файл уже закэширован как Blob, играем мгновенно из памяти без задержек редиректа
+        if (track.cachedBlob) {
+            audio.src = URL.createObjectURL(track.cachedBlob);
+        } else {
+            audio.src = track.audioUrl;
+        }
+        audio.play();
+
+        document.getElementById('pCover').src = track.cover;
+        document.getElementById('pTitle').textContent = track.song;
+        document.getElementById('pArtist').textContent = track.artist;
+        document.getElementById('durTime').textContent = formatTime(track.duration);
+        document.getElementById('playPauseBtn').textContent = '⏸️';
+
+        document.querySelectorAll('.track-card').forEach(c => c.classList.remove('playing'));
+        document.getElementById(`card-${track.id}`)?.classList.add('playing');
+    }
+
+    document.getElementById('playPauseBtn').addEventListener('click', () => {
+        if (!audio.src) return;
+        if (audio.paused) {
+            audio.play();
+            document.getElementById('playPauseBtn').textContent = '⏸️';
+        } else {
+            audio.pause();
+            document.getElementById('playPauseBtn').textContent = '▶️';
+        }
+    });
+
+    document.getElementById('prevBtn').addEventListener('click', () => {
+        if (currentIndex > 0) playTrack(currentIndex - 1);
+    });
+
+    document.getElementById('nextBtn').addEventListener('click', () => {
+        if (currentIndex < filteredTracks.length - 1) playTrack(currentIndex + 1);
+    });
+
+    audio.addEventListener('ended', () => {
+        if (currentIndex < filteredTracks.length - 1) {
+            playTrack(currentIndex + 1);
+        } else {
+            document.getElementById('playPauseBtn').textContent = '▶️';
+        }
+    });
+
+    audio.addEventListener('loadedmetadata', () => {
+        const track = filteredTracks[currentIndex];
+        if (isFinite(audio.duration) && audio.duration > 0) {
+            if (track && (!track.duration || track.duration <= 0)) {
+                track.duration = audio.duration;
+                updateTrackDurationUI(track);
+            }
+            document.getElementById('durTime').textContent = formatTime(audio.duration);
+        }
+    });
+
+    audio.addEventListener('timeupdate', () => {
+        const track = filteredTracks[currentIndex];
+        const totalDur = (isFinite(audio.duration) && audio.duration > 0) ? audio.duration : (track?.duration || 0);
+        const pct = totalDur > 0 ? (audio.currentTime / totalDur) * 100 : 0;
+
+        document.getElementById('progressFill').style.width = `${pct}%`;
+        document.getElementById('curTime').textContent = formatTime(audio.currentTime);
+        if (totalDur > 0) {
+            document.getElementById('durTime').textContent = formatTime(totalDur);
+        }
+    });
+
+    document.getElementById('progressBar').addEventListener('click', (e) => {
+        const track = filteredTracks[currentIndex];
+        const totalDur = (isFinite(audio.duration) && audio.duration > 0) ? audio.duration : (track?.duration || 0);
+        if (!totalDur) return;
+        const rect = e.currentTarget.getBoundingClientRect();
+        audio.currentTime = ((e.clientX - rect.left) / rect.width) * totalDur;
+    });
+
+    document.getElementById('volSlider').addEventListener('input', (e) => {
+        audio.volume = e.target.value;
+    });
+
+    document.querySelectorAll('.genre-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            document.querySelectorAll('.genre-btn').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            activeCategory = btn.dataset.cat;
+            applyFilters();
+        });
+    });
+
+    searchInput.addEventListener('input', applyFilters);
+
+    // Инициализация
+    setView(currentView);
+    fetchReleases();
+</script>
+</body>
+</html>
