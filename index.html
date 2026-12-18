@@ -98,7 +98,7 @@
             padding: 25px 20px;
         }
 
-        /* Search + View Switcher Bar */
+        /* Search + Refresh + View Switcher Bar */
         .toolbar {
             display: flex;
             gap: 12px;
@@ -122,6 +122,42 @@
 
         .search-box:focus {
             border-color: var(--accent);
+        }
+
+        .refresh-btn {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            color: var(--text-main);
+            padding: 11px 16px;
+            border-radius: 10px;
+            font-size: 0.9rem;
+            font-weight: 600;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            transition: all 0.2s;
+            white-space: nowrap;
+        }
+
+        .refresh-btn:hover:not(:disabled) {
+            border-color: var(--accent);
+            background: var(--bg-hover);
+            color: #fff;
+        }
+
+        .refresh-btn:disabled {
+            opacity: 0.6;
+            cursor: wait;
+        }
+
+        .refresh-btn.spinning .refresh-icon {
+            display: inline-block;
+            animation: spin 0.9s linear infinite;
+        }
+
+        @keyframes spin {
+            100% { transform: rotate(360deg); }
         }
 
         .view-switcher {
@@ -153,6 +189,17 @@
         .view-btn.active {
             background: var(--accent);
             color: #fff;
+        }
+
+        /* Cache status line */
+        .cache-bar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 0.8rem;
+            color: var(--text-muted);
+            margin-bottom: 16px;
+            padding: 0 2px;
         }
 
         /* Genre Tabs */
@@ -586,10 +633,10 @@
         <strong>OwlieRecordings</strong> — независимый цифровой лейбл и архив авторской музыки без авторских прав. 
         Почти все релизы на этой площадке созданы и выпущены одним единственным артистом — <strong>Alexon_DEYRYX</strong>. 
         Слушайте онлайн, выбирайте нужный жанр и скачивайте любой трек в формате MP3. Те, кто запрашивают публикацию трека
-        на данном лейбле , принимают мои условия, и соглашаются что из трек может быть использован свободно с указанием авторства
+        на данном лейбле , принимают мои условия, и соглашаются что их трек может быть использован свободно с указанием авторства
     </div>
     <div class="badges">
-        <span class="badge">🎙️ Sole Artist: Alexon_DEYRYX</span>
+        <span class="badge">🎙️ Main Artist: Alexon_DEYRYX</span>
         <span class="badge">🎵 Direct MP3 Download</span>
         <span class="badge">✅ Free to Use (Credit: Alexon_DEYRYX)</span>
     </div>
@@ -598,10 +645,18 @@
 <div class="container">
     <div class="toolbar">
         <input type="text" id="searchInput" class="search-box" placeholder="Поиск по названию трека или жанру...">
+        <button class="refresh-btn" id="refreshBtn" onclick="forceRefreshTracks()" title="Обновить список треков с GitHub без перезагрузки страницы">
+            <span class="refresh-icon">🔄</span> Обновить треки
+        </button>
         <div class="view-switcher">
             <button class="view-btn active" id="btnGrid" onclick="setView('grid')">▦ Квадраты</button>
             <button class="view-btn" id="btnList" onclick="setView('list')">☰ Список</button>
         </div>
+    </div>
+
+    <div class="cache-bar">
+        <span id="cacheStatus">Инициализация кэша...</span>
+        <span id="trackCount"></span>
     </div>
 
     <div class="genres-bar" id="genresBar">
@@ -658,17 +713,101 @@
     const GITHUB_REPO = 'OwlieRecordings';
     const DEFAULT_COVER = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 300'><rect width='300' height='300' fill='%231a1e2b'/><text x='150' y='170' font-size='110' text-anchor='middle'>🦉</text></svg>";
 
+    // Настройки IndexedDB
+    const DB_NAME = 'OwlieRecordingsDB';
+    const DB_VERSION = 2;
+    const STORE_RELEASES = 'releases_cache';
+    const STORE_TRACK_META = 'track_meta_cache';
+    const STORE_COVERS = 'cover_cache';
+    const CACHE_TTL_MS = 90 * 60 * 1000;                  // список релизов: 1.5 часа
+    const META_TTL_MS = 90 * 24 * 60 * 60 * 1000;         // длительность: 90 дней
+    const NEG_COVER_TTL_MS = 90 * 24 * 60 * 60 * 1000;    // «обложек нет»: 90 дней, чтобы не долбить сеть зря
+    const COVER_TTL_MS = null; // обложки храним ВЕЧНО (null = без срока). 90 дней: 90 * 24 * 60 * 60 * 1000
+
     let allTracks = [];
     let filteredTracks = [];
     let currentIndex = -1;
     let activeCategory = 'All';
     let currentView = localStorage.getItem('owlie_view') || 'grid';
+    let dbInstance = null;
 
     const audio = document.getElementById('audioEngine');
     const trackContainer = document.getElementById('trackContainer');
     const searchInput = document.getElementById('searchInput');
+    const cacheStatusEl = document.getElementById('cacheStatus');
+    const trackCountEl = document.getElementById('trackCount');
 
-    // Переключение вида Квадраты / Список
+    // ================= INDEXEDDB HELPER =================
+    function openDB() {
+        if (dbInstance) return Promise.resolve(dbInstance);
+        return new Promise((resolve, reject) => {
+            const req = indexedDB.open(DB_NAME, DB_VERSION);
+            req.onupgradeneeded = (e) => {
+                const db = e.target.result;
+                if (!db.objectStoreNames.contains(STORE_RELEASES)) {
+                    db.createObjectStore(STORE_RELEASES, { keyPath: 'id' });
+                }
+                if (!db.objectStoreNames.contains(STORE_TRACK_META)) {
+                    db.createObjectStore(STORE_TRACK_META, { keyPath: 'key' });
+                }
+                if (!db.objectStoreNames.contains(STORE_COVERS)) {
+                    db.createObjectStore(STORE_COVERS, { keyPath: 'key' });
+                }
+            };
+            req.onsuccess = (e) => {
+                dbInstance = e.target.result;
+                resolve(dbInstance);
+            };
+            req.onerror = (e) => reject(e.target.error);
+        });
+    }
+
+    async function dbGet(storeName, key) {
+        try {
+            const db = await openDB();
+            return new Promise((resolve) => {
+                const tx = db.transaction(storeName, 'readonly');
+                const store = tx.objectStore(storeName);
+                const req = store.get(key);
+                req.onsuccess = () => resolve(req.result || null);
+                req.onerror = () => resolve(null);
+            });
+        } catch {
+            return null;
+        }
+    }
+
+    async function dbPut(storeName, value) {
+        try {
+            const db = await openDB();
+            return new Promise((resolve) => {
+                const tx = db.transaction(storeName, 'readwrite');
+                const store = tx.objectStore(storeName);
+                const req = store.put(value);
+                req.onsuccess = () => resolve(true);
+                req.onerror = () => resolve(false);
+            });
+        } catch {
+            return false;
+        }
+    }
+
+    async function dbClearStore(storeName) {
+        try {
+            const db = await openDB();
+            return new Promise((resolve) => {
+                const tx = db.transaction(storeName, 'readwrite');
+                const store = tx.objectStore(storeName);
+                const req = store.clear();
+                req.onsuccess = () => resolve(true);
+                req.onerror = () => resolve(false);
+            });
+        } catch {
+            return false;
+        }
+    }
+
+    // ================= UI HELPERS =================
     function setView(view) {
         currentView = view;
         localStorage.setItem('owlie_view', view);
@@ -677,7 +816,6 @@
         document.getElementById('btnList').classList.toggle('active', view === 'list');
     }
 
-    // Первая буква заглавная
     function capitalizeWords(str) {
         return str.trim().replace(/\s+/g, ' ').split(' ').map(w => {
             if (!w) return '';
@@ -685,7 +823,6 @@
         }).join(' ');
     }
 
-    // Нормализация жанра
     function classifyGenre(rawGenre) {
         if (!rawGenre || !rawGenre.trim()) {
             return { category: 'Other', displayGenre: 'Без жанра' };
@@ -710,7 +847,6 @@
         };
     }
 
-    // Парсинг "Artist - Song [genre]"
     function parseTrackString(rawTitle) {
         let str = rawTitle.trim();
         let rawGenre = '';
@@ -724,17 +860,18 @@
         let artist = 'Alexon_DEYRYX';
         let song = str;
 
-        const dashIdx = str.indexOf(' - ');
-        if (dashIdx !== -1) {
+        // Поддержка обычного дефиса, короткого и длинного тире
+        const dashMatch = str.match(/\s+[-–—]\s+/);
+        if (dashMatch) {
+            const dashIdx = dashMatch.index;
             artist = str.slice(0, dashIdx).trim() || 'Alexon_DEYRYX';
-            song = str.slice(dashIdx + 3).trim();
+            song = str.slice(dashIdx + dashMatch[0].length).trim();
         }
 
         const { category, displayGenre } = classifyGenre(rawGenre);
         return { artist, song, category, displayGenre };
     }
 
-    // Форматирование секунд в MM:SS
     function formatTime(sec) {
         if (!sec || isNaN(sec) || !isFinite(sec) || sec <= 0) return '--:--';
         const m = Math.floor(sec / 60);
@@ -742,366 +879,743 @@
         return `${m}:${s}`;
     }
 
-    // Надёжное получение длительности и ID3-обложки для трека
-    async function probeTrackMetadata(track) {
-        // 1. Быстрая попытка через скрытый Audio-элемент (работает без полной скачки файла)
-        const probeAudio = new Audio();
-        probeAudio.preload = 'metadata';
-        probeAudio.src = track.audioUrl;
+    function escapeHtml(str) {
+        return String(str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+    }
 
-        const metaDuration = await new Promise(resolve => {
-            const timer = setTimeout(() => resolve(0), 6000);
-            probeAudio.addEventListener('loadedmetadata', () => {
-                if (isFinite(probeAudio.duration) && probeAudio.duration > 0) {
-                    clearTimeout(timer);
-                    resolve(probeAudio.duration);
-                } else {
-                    // Обход бага Chrome с Infinity для VBR MP3
-                    probeAudio.currentTime = 1e101;
-                    probeAudio.addEventListener('timeupdate', function onSeek() {
-                        probeAudio.removeEventListener('timeupdate', onSeek);
-                        clearTimeout(timer);
-                        resolve(isFinite(probeAudio.duration) ? probeAudio.duration : 0);
-                    });
+    // ================= СКАЧИВАНИЕ АУДИО (ДЛЯ ОБЛОЖЕК И MP3-ЭКСПОРТА) =================
+    // Скачивает трек тем же способом, что и при экспорте в MP3, с автоматическим обходом CORS для GitHub Releases
+    async function fetchAudioBlob(track) {
+        if (track.cachedBlob) return track.cachedBlob;
+
+        // 1. Пробуем прямой fetch (сработает для raw.githubusercontent.com или серверов с CORS)
+        // и GitHub API asset endpoint (если доступен)
+        const candidates = [track.audioUrl];
+        if (track.apiAssetUrl) {
+            candidates.push(track.apiAssetUrl);
+        }
+        // Fallback-прокси на случай блокировки редиректа github.com -> release-assets.githubusercontent.com
+        candidates.push(`https://corsproxy.io/?url=${encodeURIComponent(track.audioUrl)}`);
+        candidates.push(`https://api.allorigins.win/raw?url=${encodeURIComponent(track.audioUrl)}`);
+
+        for (const url of candidates) {
+            try {
+                const headers = url === track.apiAssetUrl
+                    ? { 'Accept': 'application/octet-stream' }
+                    : {};
+                const resp = await fetch(url, { headers });
+                if (resp.ok) {
+                    const blob = await resp.blob();
+                    if (blob && blob.size > 0) {
+                        track.cachedBlob = blob;
+                        return blob;
+                    }
                 }
-            });
-            probeAudio.addEventListener('error', () => {
-                clearTimeout(timer);
-                resolve(0);
+            } catch (err) {
+                // Переходим к следующему источнику
+            }
+        }
+        return null;
+    }
+
+    // Чтение ID3-обложки из скачанного Blob через jsmediatags
+    function readCoverFromBlob(blob) {
+        return new Promise((resolve) => {
+            if (!window.jsmediatags || !blob) {
+                resolve(null);
+                return;
+            }
+            window.jsmediatags.read(blob, {
+                onSuccess: (tag) => {
+                    const pic = tag.tags && tag.tags.picture;
+                    if (pic && pic.data && pic.data.length) {
+                        const byteArray = new Uint8Array(pic.data);
+                        const imgBlob = new Blob([byteArray], { type: pic.format || 'image/jpeg' });
+                        const reader = new FileReader();
+                        reader.onloadend = () => resolve(reader.result); // Data URL для сохранения в IndexedDB
+                        reader.onerror = () => resolve(null);
+                        reader.readAsDataURL(imgBlob);
+                    } else {
+                        resolve(null);
+                    }
+                },
+                onError: () => resolve(null)
             });
         });
+    }
 
-        if (metaDuration > 0) {
-            track.duration = metaDuration;
-            updateTrackDurationUI(track);
+    // Вычисление длительности через Web Audio API из скачанного Blob
+    async function decodeDurationFromBlob(blob) {
+        try {
+            const arrayBuf = await blob.arrayBuffer();
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            const ctx = new AudioCtx();
+            const audioBuf = await ctx.decodeAudioData(arrayBuf);
+            const dur = audioBuf.duration;
+            if (ctx.close) await ctx.close();
+            return isFinite(dur) && dur > 0 ? dur : 0;
+        } catch {
+            return 0;
+        }
+    }
+
+    // ============ СУПЕР-БЫСТРОЕ ЧТЕНИЕ ОБЛОЖКИ (ID3v2, качаем только начало файла) ============
+    function bytesToDataURL(bytes, mime) {
+        return new Promise((resolve) => {
+            try {
+                const blob = new Blob([bytes], { type: mime || 'image/jpeg' });
+                const reader = new FileReader();
+                reader.onloadend = () => resolve(reader.result);
+                reader.onerror = () => resolve(null);
+                reader.readAsDataURL(blob);
+            } catch {
+                resolve(null);
+            }
+        });
+    }
+
+    function sniffImageMime(u8) {
+        if (u8.length < 12) return null;
+        if (u8[0] === 0xFF && u8[1] === 0xD8 && u8[2] === 0xFF) return 'image/jpeg';
+        if (u8[0] === 0x89 && u8[1] === 0x50 && u8[2] === 0x4E && u8[3] === 0x47) return 'image/png';
+        if (u8[0] === 0x47 && u8[1] === 0x49 && u8[2] === 0x46) return 'image/gif';
+        if (u8[0] === 0x52 && u8[1] === 0x49 && u8[2] === 0x46 && u8[3] === 0x46 &&
+            u8[8] === 0x57 && u8[9] === 0x45 && u8[10] === 0x42 && u8[11] === 0x50) return 'image/webp';
+        if (u8[0] === 0x42 && u8[1] === 0x4D) return 'image/bmp';
+        return null;
+    }
+
+    function id3TagSize(u8) {
+        if (u8.length < 10 || u8[0] !== 0x49 || u8[1] !== 0x44 || u8[2] !== 0x33) return 0;
+        return ((u8[6] & 0x7F) << 21) | ((u8[7] & 0x7F) << 14) | ((u8[8] & 0x7F) << 7) | (u8[9] & 0x7F);
+    }
+
+    // Разбор ID3v2.2/2.3/2.4: ищем кадр APIC/PIC и достаём картинку
+    function parseId3Cover(u8) {
+        if (u8.length < 10) return null;
+        if (u8[0] !== 0x49 || u8[1] !== 0x44 || u8[2] !== 0x33) return null; // "ID3"
+        const major = u8[3];
+        const flags = u8[5];
+        const tagSize = id3TagSize(u8);
+        let pos = 10;
+        let end = Math.min(u8.length, 10 + tagSize);
+        let body = u8;
+
+        // Unsynchronisation на уровне всего тега (глобальный флаг v2.2/2.3)
+        if ((flags & 0x80) !== 0 && major < 4) {
+            const out = [];
+            for (let i = pos; i < end; i++) {
+                out.push(u8[i]);
+                if (u8[i] === 0xFF && i + 1 < end && u8[i + 1] === 0x00) i++;
+            }
+            body = new Uint8Array(out);
+            pos = 0;
+            end = body.length;
         }
 
-        // 2. Загружаем Blob для извлечения ID3-обложки и резервного расчёта длительности (если шаг 1 дал 0)
-        try {
-            const resp = await fetch(track.audioUrl);
-            if (!resp.ok) return;
-            const blob = await resp.blob();
-            track.cachedBlob = blob;
-
-            // Если длительность всё ещё 0 — декодируем через Web Audio API
-            if (!track.duration || track.duration <= 0) {
-                const arrayBuf = await blob.arrayBuffer();
-                const ctx = new (window.AudioContext || window.webkitAudioContext)();
-                const decoded = await ctx.decodeAudioData(arrayBuf);
-                track.duration = decoded.duration;
-                updateTrackDurationUI(track);
-                ctx.close();
+        // Extended header (v2.3/2.4)
+        if ((flags & 0x40) !== 0) {
+            if (major === 3 && pos + 4 <= end) {
+                const extSize = (((body[pos] << 24) | (body[pos + 1] << 16) | (body[pos + 2] << 8) | body[pos + 3]) >>> 0);
+                pos += 4 + extSize;
+            } else if (major === 4 && pos + 4 <= end) {
+                const extSize = ((body[pos] & 0x7F) << 21) | ((body[pos + 1] & 0x7F) << 14) | ((body[pos + 2] & 0x7F) << 7) | (body[pos + 3] & 0x7F);
+                pos += 4 + extSize;
             }
+        }
 
-            // Извлекаем обложку из ID3-тегов локального Blob
-            if (window.jsmediatags) {
-                window.jsmediatags.read(blob, {
-                    onSuccess: function(tag) {
-                        const picture = tag.tags.picture;
-                        if (picture) {
-                            let base64String = "";
-                            for (let i = 0; i < picture.data.length; i++) {
-                                base64String += String.fromCharCode(picture.data[i]);
-                            }
-                            const base64 = "data:" + picture.format + ";base64," + window.btoa(base64String);
-                            track.cover = base64;
-                            const imgEl = document.getElementById(`cover-${track.id}`);
-                            if (imgEl) imgEl.src = base64;
-                            if (currentIndex !== -1 && filteredTracks[currentIndex]?.id === track.id) {
-                                document.getElementById('pCover').src = base64;
-                            }
+        while (pos + 6 <= end) {
+            let fid, fsize, fpos;
+            if (major === 2) {
+                fid = String.fromCharCode(body[pos], body[pos + 1], body[pos + 2]);
+                if (!/^[A-Z0-9]{3}$/.test(fid)) break;
+                fsize = (body[pos + 3] << 16) | (body[pos + 4] << 8) | body[pos + 5];
+                fpos = pos + 6;
+            } else {
+                if (pos + 10 > end) break;
+                fid = String.fromCharCode(body[pos], body[pos + 1], body[pos + 2], body[pos + 3]);
+                if (!/^[A-Z0-9]{4}$/.test(fid)) break;
+                if (major === 4) {
+                    fsize = ((body[pos + 4] & 0x7F) << 21) | ((body[pos + 5] & 0x7F) << 14) | ((body[pos + 6] & 0x7F) << 7) | (body[pos + 7] & 0x7F);
+                } else {
+                    fsize = ((body[pos + 4] << 24) | (body[pos + 5] << 16) | (body[pos + 6] << 8) | body[pos + 7]) >>> 0;
+                }
+                fpos = pos + 10;
+            }
+            if (fsize <= 0 || fpos + fsize > end) break;
+
+            if (fid === 'APIC' || fid === 'PIC') {
+                let d = body.subarray(fpos, fpos + fsize);
+
+                // Персональная unsynchronisation кадра (v2.4)
+                if (major === 4 && (body[pos + 9] & 0x02) !== 0) {
+                    const out = [];
+                    for (let i = 0; i < d.length; i++) {
+                        out.push(d[i]);
+                        if (d[i] === 0xFF && i + 1 < d.length && d[i + 1] === 0x00) i++;
+                    }
+                    d = new Uint8Array(out);
+                }
+
+                if (d.length < 5) break;
+                const enc = d[0];
+                let mime = 'image/jpeg';
+                let dataStart;
+
+                if (major === 2) {
+                    const fmt = String.fromCharCode(d[1], d[2], d[3]).toUpperCase();
+                    if (fmt === 'PNG') mime = 'image/png';
+                    let i = 5; // enc(1) + fmt(3) + type(1)
+                    while (i < d.length && d[i] !== 0x00) i++;
+                    i++;
+                    dataStart = i;
+                } else {
+                    let i = 1;
+                    while (i < d.length && d[i] !== 0x00) i++; // MIME-строка
+                    mime = Array.from(d.subarray(1, i)).map(c => String.fromCharCode(c)).join('').trim() || 'image/jpeg';
+                    i += 2; // 0x00 после MIME + picture type
+                    // Описание: UTF-16 → двойной ноль, иначе одиночный
+                    if (enc === 1 || enc === 2) {
+                        while (i + 1 < d.length && !(d[i] === 0x00 && d[i + 1] === 0x00)) i += 2;
+                        i += 2;
+                    } else {
+                        while (i < d.length && d[i] !== 0x00) i++;
+                        i += 1;
+                    }
+                    dataStart = i;
+                }
+
+                if (dataStart < d.length) {
+                    const img = d.subarray(dataStart);
+                    const sniffed = sniffImageMime(img);
+                    if (sniffed) return bytesToDataURL(img, sniffed);
+                    if (/image\/(jpe?g|png|gif|webp|bmp)/i.test(mime)) {
+                        return bytesToDataURL(img, /png/i.test(mime) ? 'image/png' : 'image/jpeg');
+                    }
+                }
+                break; // APIC найден, но картинки внутри нет — дальше искать бессмысленно
+            }
+            pos = fpos + fsize;
+        }
+        return null;
+    }
+
+    // Качаем только начало трека (там живут ID3-теги) — в десятки раз быстрее полной загрузки
+    async function fetchCoverFast(track) {
+        const urls = [track.audioUrl];
+        if (track.apiAssetUrl) urls.push(track.apiAssetUrl);
+        urls.push(`https://corsproxy.io/?url=${encodeURIComponent(track.audioUrl)}`);
+
+        const CHUNK1 = 655360;  // 640 КБ — обычно хватает с запасом
+        const CHUNK2 = 2097152; // 2 МБ — если тег вдруг огромный
+
+        for (const url of urls) {
+            try {
+                const resp = await fetch(url, { headers: { 'Range': `bytes=0-${CHUNK1 - 1}` } });
+                if (!resp.ok) continue;
+                let buf = new Uint8Array(await resp.arrayBuffer());
+                if (!buf.length) continue;
+
+                let cover = parseId3Cover(buf);
+                if (cover) return cover;
+
+                // Тег длиннее скачанного куска — добираем хвост одним Range-запросом
+                const ts = id3TagSize(buf);
+                if (ts > 0 && 10 + ts > buf.length) {
+                    const target = Math.min(10 + ts + 16, CHUNK2);
+                    const resp2 = await fetch(url, { headers: { 'Range': `bytes=0-${target - 1}` } });
+                    if (resp2.ok) {
+                        const buf2 = new Uint8Array(await resp2.arrayBuffer());
+                        if (buf2.length > buf.length) {
+                            cover = parseId3Cover(buf2);
+                            if (cover) return cover;
                         }
                     }
+                }
+            } catch {
+                // следующий источник
+            }
+        }
+        return null;
+    }
+
+    // Получение длительности и ID3-обложки (с проверкой кэша IndexedDB)
+    async function probeTrackMetadata(track, forceFresh = false) {
+        const metaKey = `${track.id}_${track.updatedAt || track.audioUrl}`;
+        const coverKey = track.audioUrl;
+
+        if (!forceFresh) {
+            const [cachedCover, cachedMeta] = await Promise.all([
+                dbGet(STORE_COVERS, coverKey),
+                dbGet(STORE_TRACK_META, metaKey)
+            ]);
+
+            // Вечный кэш обложек: подставляем мгновенно, ноль запросов к сети
+            const coverTtlOk = cachedCover && (COVER_TTL_MS === null || (Date.now() - cachedCover.timestamp < COVER_TTL_MS));
+            if (coverTtlOk && cachedCover.dataUrl) {
+                track.coverUrl = cachedCover.dataUrl;
+                updateTrackCoverUI(track);
+            }
+
+            const metaFresh = cachedMeta && (Date.now() - cachedMeta.timestamp < META_TTL_MS);
+            if (metaFresh) {
+                if ((cachedMeta.duration || 0) > 0) {
+                    track.duration = cachedMeta.duration;
+                    updateTrackDurationUI(track);
+                }
+                const coverResolved = track.coverUrl !== DEFAULT_COVER;
+                const coverKnownMissing = cachedMeta.coverOk === false;
+                const durationKnown = (track.duration || 0) > 0;
+                if (durationKnown && (coverResolved || coverKnownMissing)) return;
+            }
+        }
+
+        const needDuration = !(track.duration > 0);
+        const needCover = track.coverUrl === DEFAULT_COVER;
+
+        // 1. Быстрая попытка получить длительность через Audio-элемент
+        if (needDuration) {
+            const probeAudio = new Audio();
+            probeAudio.preload = 'metadata';
+            probeAudio.src = track.audioUrl;
+
+            const metaDuration = await new Promise(resolve => {
+                const timer = setTimeout(() => resolve(0), 6000);
+                probeAudio.addEventListener('loadedmetadata', () => {
+                    if (isFinite(probeAudio.duration) && probeAudio.duration > 0) {
+                        clearTimeout(timer);
+                        resolve(probeAudio.duration);
+                    } else {
+                        probeAudio.currentTime = 1e101;
+                        probeAudio.addEventListener('timeupdate', function onSeek() {
+                            probeAudio.removeEventListener('timeupdate', onSeek);
+                            clearTimeout(timer);
+                            resolve(isFinite(probeAudio.duration) ? probeAudio.duration : 0);
+                        });
+                    }
+                });
+                probeAudio.addEventListener('error', () => {
+                    clearTimeout(timer);
+                    resolve(0);
+                });
+            });
+
+            if (metaDuration > 0) {
+                track.duration = metaDuration;
+                updateTrackDurationUI(track);
+            }
+        }
+
+        // 2. Обложка: сначала супер-быстрый Range-парсер, потом fallback на полный Blob
+        if (needCover) {
+            let cover = null;
+            try {
+                cover = await fetchCoverFast(track);
+            } catch {}
+
+            if (!cover) {
+                const blob = await fetchAudioBlob(track);
+                if (blob) {
+                    if (needDuration && !(track.duration > 0)) {
+                        const decodedDur = await decodeDurationFromBlob(blob);
+                        if (decodedDur > 0) {
+                            track.duration = decodedDur;
+                            updateTrackDurationUI(track);
+                        }
+                    }
+                    cover = await readCoverFromBlob(blob);
+                }
+            }
+
+            if (cover) {
+                track.coverUrl = cover;
+                updateTrackCoverUI(track);
+                await dbPut(STORE_COVERS, {
+                    key: coverKey,
+                    dataUrl: cover,
+                    timestamp: Date.now()
                 });
             }
-        } catch (e) {
-            console.warn('Не удалось прочитать метаданные файла:', track.song);
         }
+
+        // Итог в кэш метаданных (90 дней, включая «обложек нет»)
+        await dbPut(STORE_TRACK_META, {
+            key: metaKey,
+            duration: track.duration || 0,
+            coverOk: track.coverUrl !== DEFAULT_COVER,
+            timestamp: Date.now()
+        });
     }
 
     function updateTrackDurationUI(track) {
-        const formatted = formatTime(track.duration);
-        const durEl = document.getElementById(`dur-${track.id}`);
-        if (durEl) durEl.textContent = formatted;
-        if (currentIndex !== -1 && filteredTracks[currentIndex]?.id === track.id) {
-            document.getElementById('durTime').textContent = formatted;
+        const el = document.querySelector(`[data-track-id="${track.id}"] .track-duration`);
+        if (el) el.textContent = formatTime(track.duration);
+        if (currentIndex >= 0 && filteredTracks[currentIndex]?.id === track.id) {
+            document.getElementById('durTime').textContent = formatTime(track.duration);
         }
     }
 
-    // Загрузка релизов с сортировкой от новых к старым
-    async function fetchReleases() {
+    function updateTrackCoverUI(track) {
+        const img = document.querySelector(`[data-track-id="${track.id}"] .cover-wrap img`);
+        if (img) img.src = track.coverUrl;
+        if (currentIndex >= 0 && filteredTracks[currentIndex]?.id === track.id) {
+            document.getElementById('pCover').src = track.coverUrl;
+        }
+    }
+
+    // ================= ЗАГРУЗКА РЕЛИЗОВ С GITHUB + КЭШ INDEXEDDB =================
+    async function loadReleases(forceFresh = false) {
+        const refreshBtn = document.getElementById('refreshBtn');
+        refreshBtn.disabled = true;
+        refreshBtn.classList.add('spinning');
+
         try {
-            const res = await fetch(`https://api.github.com/repos/${GITHUB_USER}/${GITHUB_REPO}/releases`);
-            if (!res.ok) throw new Error('Релизы не найдены');
-            const releases = await res.json();
+            let releasesData = null;
+            let fromCache = false;
 
-            releases.sort((a, b) => new Date(b.published_at || b.created_at) - new Date(a.published_at || a.created_at));
+            if (!forceFresh) {
+                const cached = await dbGet(STORE_RELEASES, 'all_releases');
+                if (cached && Array.isArray(cached.data) && (Date.now() - cached.timestamp < CACHE_TTL_MS)) {
+                    releasesData = cached.data;
+                    fromCache = true;
+                    const minsLeft = Math.max(1, Math.round((CACHE_TTL_MS - (Date.now() - cached.timestamp)) / 60000));
+                    cacheStatusEl.textContent = `⚡ Загружено из кэша IndexedDB (актуально ещё ~${minsLeft} мин)`;
+                }
+            }
 
-            const parsedList = [];
-            releases.forEach(rel => {
-                const audioAsset = rel.assets.find(a => /\.(mp3|wav|m4a|ogg|flac)$/i.test(a.name));
-                if (!audioAsset) return;
+            if (!releasesData) {
+                cacheStatusEl.textContent = '🌐 Синхронизация с GitHub Releases...';
+                const apiUrl = `https://api.github.com/repos/${GITHUB_USER}/${GITHUB_REPO}/releases?per_page=100&_t=${Date.now()}`;
+                const resp = await fetch(apiUrl);
+                if (!resp.ok) throw new Error(`GitHub API HTTP ${resp.status}`);
+                releasesData = await resp.json();
 
-                const sourceName = (rel.name && rel.name.trim()) ? rel.name : audioAsset.name.replace(/\.[^/.]+$/, '');
-                const parsed = parseTrackString(sourceName);
-
-                parsedList.push({
-                    id: rel.id,
-                    artist: parsed.artist,
-                    song: parsed.song,
-                    category: parsed.category,
-                    displayGenre: parsed.displayGenre,
-                    audioUrl: audioAsset.browser_download_url,
-                    fileName: audioAsset.name,
-                    duration: 0,
-                    cachedBlob: null,
-                    cover: DEFAULT_COVER
+                await dbPut(STORE_RELEASES, {
+                    id: 'all_releases',
+                    data: releasesData,
+                    timestamp: Date.now()
                 });
+                cacheStatusEl.textContent = `✅ Обновлено с GitHub (${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})`;
+            }
+
+            // Сохраняем текущий играющий трек, чтобы при обновлении не сбить воспроизведение
+            const playingTrackId = currentIndex >= 0 ? filteredTracks[currentIndex]?.id : null;
+
+            const audioExts = ['.mp3', '.m4a', '.wav', '.ogg', '.flac'];
+            const imageExts = ['.jpg', '.jpeg', '.png', '.webp'];
+            const parsedList = [];
+
+            // Сортировка от самых новых релизов к старым
+            const sortedReleases = [...releasesData].sort((a, b) => {
+                return new Date(b.published_at || b.created_at) - new Date(a.published_at || a.created_at);
             });
 
+            for (const rel of sortedReleases) {
+                if (rel.draft) continue;
+                const assets = rel.assets || [];
+                const audioAsset = assets.find(a => audioExts.some(ext => a.name.toLowerCase().endsWith(ext)));
+                if (!audioAsset) continue;
+
+                // Если к релизу отдельно прикреплена картинка-обложка, используем её как стартовую
+                const imageAsset = assets.find(a => imageExts.some(ext => a.name.toLowerCase().endsWith(ext)));
+
+                const rawName = (rel.name && rel.name.trim())
+                    ? rel.name.trim()
+                    : audioAsset.name.replace(/\.[^/.]+$/, '');
+
+                const { artist, song, category, displayGenre } = parseTrackString(rawName);
+
+                parsedList.push({
+                    id: `rel_${rel.id}_${audioAsset.id}`,
+                    artist,
+                    song,
+                    category,
+                    displayGenre,
+                    audioUrl: audioAsset.browser_download_url,
+                    apiAssetUrl: audioAsset.url,
+                    fileName: audioAsset.name,
+                    updatedAt: audioAsset.updated_at || rel.published_at,
+                    coverUrl: imageAsset ? imageAsset.browser_download_url : DEFAULT_COVER,
+                    duration: 0,
+                    cachedBlob: null
+                });
+            }
+
             allTracks = parsedList;
+            trackCountEl.textContent = `Треков: ${allTracks.length}`;
+            applyFilters(playingTrackId);
+
+            // Параллельно (по 3 трека за раз) подгружаем длительность и ID3-обложки
+            const queue = [...allTracks];
+            const workers = Array.from({ length: 6 }, async () => {
+                while (queue.length > 0) {
+                    const tr = queue.shift();
+                    await probeTrackMetadata(tr, forceFresh);
+                }
+            });
+            await Promise.all(workers);
+
         } catch (err) {
-            console.warn('Ошибка загрузки релизов:', err.message);
-            allTracks = [];
+            console.error('Ошибка загрузки релизов:', err);
+            if (allTracks.length === 0) {
+                trackContainer.innerHTML = `<div class="status-msg">Не удалось загрузить релизы: ${escapeHtml(err.message)}. Нажмите «Обновить треки».</div>`;
+            }
+            // Статус не трогаем: релизы могли уже загрузиться из кэша, ошибка сети при этом сбивает с толку
+        } finally {
+            refreshBtn.disabled = false;
+            refreshBtn.classList.remove('spinning');
         }
-
-        applyFilters();
-
-        // Фоновая загрузка длительности и обложек для каждого трека
-        allTracks.forEach(track => probeTrackMetadata(track));
     }
 
-    // Фильтрация
-    function applyFilters() {
-        const query = searchInput.value.toLowerCase().trim();
+    // Принудительное обновление треков кнопкой (очищает кэш и перечитывает теги/релизы)
+    async function forceRefreshTracks() {
+        await dbClearStore(STORE_RELEASES);
+        await dbClearStore(STORE_TRACK_META);
+        await dbClearStore(STORE_COVERS);
+        await loadReleases(true);
+    }
 
-        filteredTracks = allTracks.filter(track => {
-            const matchesCat = activeCategory === 'All' || track.category === activeCategory;
-            const matchesSearch = track.song.toLowerCase().includes(query) ||
-                                  track.artist.toLowerCase().includes(query) ||
-                                  track.displayGenre.toLowerCase().includes(query);
-            return matchesCat && matchesSearch;
+    // ================= ФИЛЬТРАЦИЯ И РЕНДЕР =================
+    function applyFilters(preservePlayingId = null) {
+        const q = searchInput.value.trim().toLowerCase();
+        filteredTracks = allTracks.filter(t => {
+            const matchCat = activeCategory === 'All' || t.category === activeCategory;
+            const matchQuery = !q
+                || t.song.toLowerCase().includes(q)
+                || t.artist.toLowerCase().includes(q)
+                || t.displayGenre.toLowerCase().includes(q);
+            return matchCat && matchQuery;
         });
+
+        if (preservePlayingId) {
+            currentIndex = filteredTracks.findIndex(t => t.id === preservePlayingId);
+        } else if (audio.src) {
+            const currentUrl = audio.src;
+            currentIndex = filteredTracks.findIndex(t => t.audioUrl === currentUrl);
+        }
 
         renderTracks();
     }
 
-    // Отрисовка карточек (универсальная верстка для Квадратов и Списка)
     function renderTracks() {
         if (filteredTracks.length === 0) {
-            trackContainer.innerHTML = `<div class="status-msg">В этом разделе пока нет релизов 🦉</div>`;
+            trackContainer.innerHTML = `<div class="status-msg">Треки не найдены 🦉</div>`;
             return;
         }
 
-        trackContainer.innerHTML = filteredTracks.map((track, idx) => `
-            <div class="track-card ${currentIndex !== -1 && filteredTracks[currentIndex]?.id === track.id ? 'playing' : ''}" id="card-${track.id}">
-                <div class="cover-wrap" onclick="playTrack(${idx})">
-                    <img id="cover-${track.id}" src="${track.cover}" alt="${track.song}" loading="lazy">
-                    <div class="play-overlay">
-                        <div class="play-circle">▶️</div>
+        trackContainer.innerHTML = filteredTracks.map((track, idx) => {
+            const isPlaying = idx === currentIndex && !audio.paused;
+            return `
+                <div class="track-card ${isPlaying ? 'playing' : ''}" data-track-id="${track.id}">
+                    <div class="cover-wrap" onclick="togglePlayTrack(${idx})">
+                        <img src="${track.coverUrl}" alt="${escapeHtml(track.song)}" loading="lazy">
+                        <div class="play-overlay">
+                            <div class="play-circle">${isPlaying ? '⏸' : '▶'}</div>
+                        </div>
+                    </div>
+                    <div class="track-info">
+                        <div class="title-block">
+                            <div class="meta-top">
+                                <span class="track-genre-tag">${escapeHtml(track.displayGenre)}</span>
+                                <span class="track-duration">${formatTime(track.duration)}</span>
+                            </div>
+                            <div class="track-title" title="${escapeHtml(track.song)}">${escapeHtml(track.song)}</div>
+                            <div class="track-artist">${escapeHtml(track.artist)}</div>
+                        </div>
+                        <button class="dl-mp3-btn" onclick="downloadAsMp3(event, ${idx})">⬇ MP3</button>
                     </div>
                 </div>
-                <div class="track-info">
-                    <div class="meta-top">
-                        <span class="track-genre-tag">${track.displayGenre}</span>
-                        <span class="track-duration" id="dur-${track.id}">${formatTime(track.duration)}</span>
-                    </div>
-                    <div class="title-block">
-                        <div class="track-title">${track.song}</div>
-                        <div class="track-artist">${track.artist}</div>
-                    </div>
-                    <button class="dl-mp3-btn" id="dl-btn-${track.id}" onclick="downloadAsMp3(${idx})">
-                        ⬇️ Скачать MP3
-                    </button>
-                </div>
-            </div>
-        `).join('');
+            `;
+        }).join('');
     }
 
-    // Скачивание всегда в MP3
-    async function downloadAsMp3(index) {
-        const track = filteredTracks[index];
+    // ================= АУДИОПЛЕЕР =================
+    function togglePlayTrack(idx) {
+        const track = filteredTracks[idx];
         if (!track) return;
 
-        const btn = document.getElementById(`dl-btn-${track.id}`);
-        const cleanFileName = `${track.artist} - ${track.song}.mp3`;
-
-        if (track.fileName.toLowerCase().endsWith('.mp3')) {
-            try {
-                btn.disabled = true;
-                btn.textContent = '⏳ Загрузка...';
-                const blob = track.cachedBlob || await (await fetch(track.audioUrl)).blob();
-                triggerDownload(blob, cleanFileName);
-            } catch (e) {
-                window.open(track.audioUrl, '_blank');
-            } finally {
-                btn.disabled = false;
-                btn.textContent = '⬇️ Скачать MP3';
+        if (currentIndex === idx) {
+            if (audio.paused) {
+                audio.play();
+            } else {
+                audio.pause();
             }
             return;
         }
 
-        try {
-            btn.disabled = true;
-            btn.textContent = '⚙️ В MP3...';
-
-            const blob = track.cachedBlob || await (await fetch(track.audioUrl)).blob();
-            const arrayBuffer = await blob.arrayBuffer();
-            const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-            const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
-
-            const channels = audioBuffer.numberOfChannels;
-            const sampleRate = audioBuffer.sampleRate;
-            const mp3encoder = new lamejs.Mp3Encoder(channels, sampleRate, 320);
-            const mp3Data = [];
-
-            const left = floatTo16BitPCM(audioBuffer.getChannelData(0));
-            const right = channels > 1 ? floatTo16BitPCM(audioBuffer.getChannelData(1)) : left;
-
-            const sampleBlockSize = 1152;
-            for (let i = 0; i < left.length; i += sampleBlockSize) {
-                const leftChunk = left.subarray(i, i + sampleBlockSize);
-                const rightChunk = right.subarray(i, i + sampleBlockSize);
-                const mp3buf = channels === 1
-                    ? mp3encoder.encodeBuffer(leftChunk)
-                    : mp3encoder.encodeBuffer(leftChunk, rightChunk);
-                if (mp3buf.length > 0) mp3Data.push(mp3buf);
-            }
-
-            const mp3End = mp3encoder.flush();
-            if (mp3End.length > 0) mp3Data.push(mp3End);
-
-            const mp3Blob = new Blob(mp3Data, { type: 'audio/mp3' });
-            triggerDownload(mp3Blob, cleanFileName);
-            audioCtx.close();
-        } catch (err) {
-            window.open(track.audioUrl, '_blank');
-        } finally {
-            btn.disabled = false;
-            btn.textContent = '⬇️ Скачать MP3';
-        }
-    }
-
-    function floatTo16BitPCM(input) {
-        const output = new Int16Array(input.length);
-        for (let i = 0; i < input.length; i++) {
-            const s = Math.max(-1, Math.min(1, input[i]));
-            output[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
-        }
-        return output;
-    }
-
-    function triggerDownload(blob, filename) {
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = filename;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        URL.revokeObjectURL(url);
-    }
-
-    // Управление плеером
-    function playTrack(index) {
-        if (index < 0 || index >= filteredTracks.length) return;
-        const track = filteredTracks[index];
-
-        currentIndex = index;
-        // Если файл уже закэширован как Blob, играем мгновенно из памяти без задержек редиректа
-        if (track.cachedBlob) {
-            audio.src = URL.createObjectURL(track.cachedBlob);
-        } else {
-            audio.src = track.audioUrl;
-        }
-        audio.play();
-
-        document.getElementById('pCover').src = track.cover;
+        currentIndex = idx;
+        audio.src = track.audioUrl;
+        document.getElementById('pCover').src = track.coverUrl;
         document.getElementById('pTitle').textContent = track.song;
         document.getElementById('pArtist').textContent = track.artist;
         document.getElementById('durTime').textContent = formatTime(track.duration);
-        document.getElementById('playPauseBtn').textContent = '⏸️';
-
-        document.querySelectorAll('.track-card').forEach(c => c.classList.remove('playing'));
-        document.getElementById(`card-${track.id}`)?.classList.add('playing');
+        audio.play();
+        renderTracks();
     }
 
-    document.getElementById('playPauseBtn').addEventListener('click', () => {
-        if (!audio.src) return;
-        if (audio.paused) {
-            audio.play();
-            document.getElementById('playPauseBtn').textContent = '⏸️';
-        } else {
-            audio.pause();
-            document.getElementById('playPauseBtn').textContent = '▶️';
-        }
+    audio.addEventListener('play', () => {
+        document.getElementById('playPauseBtn').textContent = '⏸';
+        renderTracks();
     });
 
-    document.getElementById('prevBtn').addEventListener('click', () => {
-        if (currentIndex > 0) playTrack(currentIndex - 1);
-    });
-
-    document.getElementById('nextBtn').addEventListener('click', () => {
-        if (currentIndex < filteredTracks.length - 1) playTrack(currentIndex + 1);
+    audio.addEventListener('pause', () => {
+        document.getElementById('playPauseBtn').textContent = '▶️';
+        renderTracks();
     });
 
     audio.addEventListener('ended', () => {
-        if (currentIndex < filteredTracks.length - 1) {
-            playTrack(currentIndex + 1);
-        } else {
-            document.getElementById('playPauseBtn').textContent = '▶️';
-        }
-    });
-
-    audio.addEventListener('loadedmetadata', () => {
-        const track = filteredTracks[currentIndex];
-        if (isFinite(audio.duration) && audio.duration > 0) {
-            if (track && (!track.duration || track.duration <= 0)) {
-                track.duration = audio.duration;
-                updateTrackDurationUI(track);
-            }
-            document.getElementById('durTime').textContent = formatTime(audio.duration);
+        if (filteredTracks.length > 0) {
+            const nextIdx = (currentIndex + 1) % filteredTracks.length;
+            togglePlayTrack(nextIdx);
         }
     });
 
     audio.addEventListener('timeupdate', () => {
-        const track = filteredTracks[currentIndex];
-        const totalDur = (isFinite(audio.duration) && audio.duration > 0) ? audio.duration : (track?.duration || 0);
-        const pct = totalDur > 0 ? (audio.currentTime / totalDur) * 100 : 0;
-
+        if (!audio.duration || isNaN(audio.duration)) return;
+        const pct = (audio.currentTime / audio.duration) * 100;
         document.getElementById('progressFill').style.width = `${pct}%`;
         document.getElementById('curTime').textContent = formatTime(audio.currentTime);
-        if (totalDur > 0) {
-            document.getElementById('durTime').textContent = formatTime(totalDur);
+        if (isFinite(audio.duration)) {
+            document.getElementById('durTime').textContent = formatTime(audio.duration);
         }
     });
 
+    document.getElementById('playPauseBtn').addEventListener('click', () => {
+        if (currentIndex === -1 && filteredTracks.length > 0) {
+            togglePlayTrack(0);
+        } else if (audio.src) {
+            audio.paused ? audio.play() : audio.pause();
+        }
+    });
+
+    document.getElementById('prevBtn').addEventListener('click', () => {
+        if (filteredTracks.length === 0) return;
+        const prevIdx = (currentIndex - 1 + filteredTracks.length) % filteredTracks.length;
+        togglePlayTrack(prevIdx);
+    });
+
+    document.getElementById('nextBtn').addEventListener('click', () => {
+        if (filteredTracks.length === 0) return;
+        const nextIdx = (currentIndex + 1) % filteredTracks.length;
+        togglePlayTrack(nextIdx);
+    });
+
     document.getElementById('progressBar').addEventListener('click', (e) => {
-        const track = filteredTracks[currentIndex];
-        const totalDur = (isFinite(audio.duration) && audio.duration > 0) ? audio.duration : (track?.duration || 0);
-        if (!totalDur) return;
+        if (!audio.duration || isNaN(audio.duration)) return;
         const rect = e.currentTarget.getBoundingClientRect();
-        audio.currentTime = ((e.clientX - rect.left) / rect.width) * totalDur;
+        const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+        audio.currentTime = ratio * audio.duration;
     });
 
-    document.getElementById('volSlider').addEventListener('input', (e) => {
-        audio.volume = e.target.value;
+    const volSlider = document.getElementById('volSlider');
+    audio.volume = parseFloat(volSlider.value);
+    volSlider.addEventListener('input', (e) => {
+        audio.volume = parseFloat(e.target.value);
     });
 
-    document.querySelectorAll('.genre-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-            document.querySelectorAll('.genre-btn').forEach(b => b.classList.remove('active'));
-            btn.classList.add('active');
-            activeCategory = btn.dataset.cat;
-            applyFilters();
-        });
+    // ================= СКАЧИВАНИЕ / КОНВЕРТАЦИЯ В MP3 =================
+    async function downloadAsMp3(event, idx) {
+        event.stopPropagation();
+        const btn = event.currentTarget;
+        const track = filteredTracks[idx];
+        if (!track) return;
+
+        const origText = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = '⏳ Загрузка...';
+
+        try {
+            const blob = await fetchAudioBlob(track);
+            if (!blob) throw new Error('Не удалось скачать аудиофайл');
+
+            const safeName = `${track.artist} - ${track.song}.mp3`.replace(/[\\/:*?"<>|]/g, '_');
+
+            // Если файл уже в MP3 — отдаём сразу без лишней перекодировки
+            if (track.fileName.toLowerCase().endsWith('.mp3') || blob.type === 'audio/mpeg') {
+                triggerBlobDownload(blob, safeName);
+                return;
+            }
+
+            // Иначе декодируем WAV/M4A/FLAC и кодируем в MP3 (320 kbps) через lamejs
+            btn.textContent = '⚙️ MP3...';
+            const arrayBuf = await blob.arrayBuffer();
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            const ctx = new AudioCtx();
+            const audioBuf = await ctx.decodeAudioData(arrayBuf);
+            if (ctx.close) await ctx.close();
+
+            const channels = Math.min(2, audioBuf.numberOfChannels);
+            const sampleRate = audioBuf.sampleRate;
+            const mp3Encoder = new lamejs.Mp3Encoder(channels, sampleRate, 320);
+
+            const leftF32 = audioBuf.getChannelData(0);
+            const rightF32 = channels > 1 ? audioBuf.getChannelData(1) : leftF32;
+
+            const floatToInt16 = (f32) => {
+                const i16 = new Int16Array(f32.length);
+                for (let i = 0; i < f32.length; i++) {
+                    const s = Math.max(-1, Math.min(1, f32[i]));
+                    i16[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
+                }
+                return i16;
+            };
+
+            const leftI16 = floatToInt16(leftF32);
+            const rightI16 = channels > 1 ? floatToInt16(rightF32) : leftI16;
+
+            const blockSize = 1152;
+            const mp3Chunks = [];
+            for (let i = 0; i < leftI16.length; i += blockSize) {
+                const lChunk = leftI16.subarray(i, i + blockSize);
+                const rChunk = rightI16.subarray(i, i + blockSize);
+                const encoded = channels === 1
+                    ? mp3Encoder.encodeBuffer(lChunk)
+                    : mp3Encoder.encodeBuffer(lChunk, rChunk);
+                if (encoded.length > 0) mp3Chunks.push(encoded);
+            }
+            const endBuf = mp3Encoder.flush();
+            if (endBuf.length > 0) mp3Chunks.push(endBuf);
+
+            const mp3Blob = new Blob(mp3Chunks, { type: 'audio/mp3' });
+            triggerBlobDownload(mp3Blob, safeName);
+        } catch (err) {
+            console.error('Ошибка скачивания MP3:', err);
+            alert('Не удалось скачать файл: ' + err.message);
+        } finally {
+            btn.disabled = false;
+            btn.textContent = origText;
+        }
+    }
+
+    function triggerBlobDownload(blob, fileName) {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+    }
+
+    // ================= СОБЫТИЯ ФИЛЬТРОВ И СТАРТ =================
+    document.getElementById('genresBar').addEventListener('click', (e) => {
+        const btn = e.target.closest('.genre-btn');
+        if (!btn) return;
+        document.querySelectorAll('.genre-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        activeCategory = btn.dataset.cat;
+        applyFilters();
     });
 
-    searchInput.addEventListener('input', applyFilters);
+    searchInput.addEventListener('input', () => applyFilters());
 
-    // Инициализация
     setView(currentView);
-    fetchReleases();
+    loadReleases(false);
 </script>
 </body>
 </html>
