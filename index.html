@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>OwlieRecordings 🦉 | Official Label by Alexon_DEYRYX</title>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jsmediatags/3.9.5/jsmediatags.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/lamejs/1.2.1/lame.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.0/lame.min.js"></script>
     <style>
         :root {
             --bg-dark: #090a0f;
@@ -335,6 +335,11 @@
             font-size: 0.88rem;
             color: var(--text-muted);
             margin-bottom: 14px;
+        }
+
+        .dl-mp3-btn {
+            text-decoration: none;
+            display: inline-block;
         }
 
         .grid-view .dl-mp3-btn {
@@ -887,6 +892,10 @@
             .replace(/"/g, '&quot;');
     }
 
+    function dlSafe(name) {
+        return name.replace(/[\\/:*?"<>|]/g, '_');
+    }
+
     // ================= СКАЧИВАНИЕ АУДИО (ДЛЯ ОБЛОЖЕК И MP3-ЭКСПОРТА) =================
     // Скачивает трек тем же способом, что и при экспорте в MP3, с автоматическим обходом CORS для GitHub Releases
     async function fetchAudioBlob(track) {
@@ -899,8 +908,8 @@
             candidates.push(track.apiAssetUrl);
         }
         // Fallback-прокси на случай блокировки редиректа github.com -> release-assets.githubusercontent.com
-        candidates.push(`https://corsproxy.io/?url=${encodeURIComponent(track.audioUrl)}`);
-        candidates.push(`https://api.allorigins.win/raw?url=${encodeURIComponent(track.audioUrl)}`);
+        candidates.push(`https://gh-proxy.com/${track.audioUrl}`);
+        candidates.push(`https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(track.audioUrl)}`);
 
         for (const url of candidates) {
             try {
@@ -1108,7 +1117,7 @@
     async function fetchCoverFast(track) {
         const urls = [track.audioUrl];
         if (track.apiAssetUrl) urls.push(track.apiAssetUrl);
-        urls.push(`https://corsproxy.io/?url=${encodeURIComponent(track.audioUrl)}`);
+        urls.push(`https://gh-proxy.com/${track.audioUrl}`);
 
         const CHUNK1 = 655360;  // 640 КБ — обычно хватает с запасом
         const CHUNK2 = 2097152; // 2 МБ — если тег вдруг огромный
@@ -1267,6 +1276,41 @@
         }
     }
 
+    // ================= АНТИ-ЛИМИТ: ЗЕРКАЛА API + КОЛДАУН + ВЕЧНЫЙ КЭШ =================
+    // GitHub API без токена: 60 запросов в час на IP. Токен в клиентском коде вставлять нельзя:
+    // его увидит любой посетитель в исходнике страницы и сможет использовать от имени владельца.
+    // Поэтому вместо токена делаем лимиты неощутимыми:
+    //   1) список обычно берётся из кэша IndexedDB и API почти не тратится;
+    //   2) запрос идёт по цепочке зеркал — если api.github.com выдал 403, пробуем зеркала;
+    //   3) если и зеркала недоступны — показываем кэш без ограничения срока (страница всегда работает).
+    const RELEASES_API_MIRRORS = [
+        (url) => url,
+        (url) => `https://gh-proxy.com/${url}`,
+        (url) => `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(url)}`
+    ];
+    const API_COOLDOWN_MS = 5 * 60 * 1000; // после полной неудачи не дёргаем API 5 минут (кроме ручного обновления)
+
+    async function fetchReleasesWithFallback(force) {
+        if (!force) {
+            const cd = parseInt(localStorage.getItem('owlie_api_cooldown') || '0', 10);
+            if (Date.now() - cd < API_COOLDOWN_MS) return null;
+        }
+        const apiUrl = `https://api.github.com/repos/${GITHUB_USER}/${GITHUB_REPO}/releases?per_page=100&_t=${Date.now()}`;
+        for (const wrap of RELEASES_API_MIRRORS) {
+            try {
+                const resp = await fetch(wrap(apiUrl), { headers: { 'Accept': 'application/vnd.github+json' } });
+                if (!resp.ok) continue;
+                const data = await resp.json();
+                if (Array.isArray(data)) {
+                    localStorage.removeItem('owlie_api_cooldown');
+                    return data;
+                }
+            } catch (err) { /* пробуем следующее зеркало */ }
+        }
+        localStorage.setItem('owlie_api_cooldown', String(Date.now()));
+        return null;
+    }
+
     // ================= ЗАГРУЗКА РЕЛИЗОВ С GITHUB + КЭШ INDEXEDDB =================
     async function loadReleases(forceFresh = false) {
         const refreshBtn = document.getElementById('refreshBtn');
@@ -1289,17 +1333,27 @@
 
             if (!releasesData) {
                 cacheStatusEl.textContent = '🌐 Синхронизация с GitHub Releases...';
-                const apiUrl = `https://api.github.com/repos/${GITHUB_USER}/${GITHUB_REPO}/releases?per_page=100&_t=${Date.now()}`;
-                const resp = await fetch(apiUrl);
-                if (!resp.ok) throw new Error(`GitHub API HTTP ${resp.status}`);
-                releasesData = await resp.json();
+                releasesData = await fetchReleasesWithFallback(forceFresh);
 
-                await dbPut(STORE_RELEASES, {
-                    id: 'all_releases',
-                    data: releasesData,
-                    timestamp: Date.now()
-                });
-                cacheStatusEl.textContent = `✅ Обновлено с GitHub (${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})`;
+                if (releasesData) {
+                    await dbPut(STORE_RELEASES, {
+                        id: 'all_releases',
+                        data: releasesData,
+                        timestamp: Date.now()
+                    });
+                    cacheStatusEl.textContent = `✅ Обновлено с GitHub (${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})`;
+                } else {
+                    // GitHub недоступен (403 лимит или нет сети) — показываем кэш без ограничения по сроку
+                    const stale = await dbGet(STORE_RELEASES, 'all_releases');
+                    if (stale && Array.isArray(stale.data)) {
+                        releasesData = stale.data;
+                        cacheStatusEl.textContent = `⚠️ GitHub недоступен (лимит или сеть) — показан кэш от ${new Date(stale.timestamp).toLocaleString()}`;
+                    }
+                }
+            }
+
+            if (!releasesData) {
+                throw new Error('список релизов недоступен: нет сети и кэша');
             }
 
             // Сохраняем текущий играющий трек, чтобы при обновлении не сбить воспроизведение
@@ -1426,7 +1480,9 @@
                             <div class="track-title" title="${escapeHtml(track.song)}">${escapeHtml(track.song)}</div>
                             <div class="track-artist">${escapeHtml(track.artist)}</div>
                         </div>
-                        <button class="dl-mp3-btn" onclick="downloadAsMp3(event, ${idx})">⬇ MP3</button>
+                        ${track.fileName && track.fileName.toLowerCase().endsWith('.mp3')
+                            ? `<a class="dl-mp3-btn" href="${track.audioUrl}" download="${escapeHtml(dlSafe(track.artist + ' - ' + track.song + '.mp3'))}" onclick="event.stopPropagation()">⬇ MP3</a>`
+                            : `<button class="dl-mp3-btn" onclick="downloadAsMp3(event, ${idx})">⬇ MP3</button>`}
                     </div>
                 </div>
             `;
